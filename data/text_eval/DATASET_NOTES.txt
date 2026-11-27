@@ -1,0 +1,13 @@
+TEXT DATASET NOTES
+
+The validation.csv file is a small, balanced, Medium-style pilot set (10 AI-labeled and 10 human-labeled samples) for demonstrating the text-screening pipeline.
+
+Provenance:
+- Human samples: excerpts from Medium articles supplied by the project owner and identified by them as human-written.
+- AI samples: generated for this project to create topic-matched examples. They are not an independent public benchmark.
+- origin column records the source description. The evaluator reads text and label and ignores extra columns.
+
+Run from the project root in PowerShell:
+  .\backend\.venv\Scripts\python.exe .\scripts\evaluate_text_detector.py .\data\text_eval\validation.csv
+
+This is an exploratory demonstration only. Twenty examples are too few to establish general accuracy, and detector errors are expected. Keep test.csv for new, untouched samples; do not reuse validation.csv as a final test. The HC3 model was not fine-tuned on these examples.

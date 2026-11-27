@@ -1,0 +1,3 @@
+filename,label,source_file,dataset,license
+sdfvd_real_v1.mp4,real,sdfvd/videos_real/v1.mp4,SDFVD v1,CC BY 4.0
+sdfvd_fake_vs1.mp4,fake,sdfvd/videos_fake/vs1.mp4,SDFVD v1,CC BY 4.0
