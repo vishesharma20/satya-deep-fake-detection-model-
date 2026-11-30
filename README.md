@@ -1,212 +1,111 @@
-# Argus Core — Multi-Modal Deepfake Detection Platform
+# SATYA
 
-A local, experimental platform for screening AI-written **text** and detecting AI-generated or manipulated **images**, **videos**, and **audio**. It includes explainability and forensic-style reports; detector scores are screening signals, not proof of authorship or manipulation.
+## Multimodal AI Generated Content Detection and Digital Forensics System
 
-## Quick Start
+**Live application:** Add the deployed application link here after deployment.
 
-For the no-Docker Windows demo, follow [WINDOWS_SETUP.md](WINDOWS_SETUP.md). It uses an in-memory database and CPU-friendly execution settings.
+SATYA is an academic prototype for reviewing text, images and videos for signals associated with AI generated or manipulated content. Its current interface is branded Argus Core in some screens. SATYA is the project name used for the academic submission.
 
-### Prerequisites
+The application combines a web interface with a Python API and modality specific analysis paths. Audio may appear as an auxiliary signal during video analysis. Audio is not presented here as a separately validated primary detector.
 
-- **Docker** and Docker Compose v2
-- **Python 3.11+** (for native Mac development with MPS)
-- **Node.js 18+** and Yarn (for frontend)
-- **8 GB RAM minimum** (16 GB recommended for video analysis)
+Results are experimental screening signals. They can be wrong and must not be treated as proof of authorship, authenticity or manipulation. A person should review the original content and its context before drawing conclusions.
 
-### Option 1: Docker (Linux/x86 with GPU)
+## Application Screenshots
 
-```bash
-# 1. Clone and configure
-git clone <repo-url> argus
-cd argus
-cp .env.example .env
-# Edit .env — set JWT_SECRET, MONGO_PASSWORD, REDIS_PASSWORD, MINIO_SECRET_KEY
+### Text analysis
 
-# 2. Generate strong secrets
-openssl rand -hex 32  # for JWT_SECRET
-openssl rand -hex 32  # for MONGO_PASSWORD
-openssl rand -hex 32  # for REDIS_PASSWORD
-openssl rand -hex 32  # for MINIO_SECRET_KEY
+![Text input screen](docs/screenshots/text_input.png)
 
-# 3. Start the stack
-docker compose -f docker-compose.prod.yml up -d
+![Text screening result](docs/screenshots/text_result.png)
 
-# 4. Verify health
-curl https://localhost/api/v1/health  # If TLS configured
-# OR
-docker compose -f docker-compose.prod.yml exec backend curl localhost:8000/api/v1/health
+![Expanded text analysis](docs/screenshots/text_explanation.png)
 
-# 5. Open the frontend
-# https://localhost (or http://localhost:3000 in dev)
-```
+### Image analysis
 
-### Option 2: Native Mac Development (M1/M2/M3/M4 — uses MPS GPU)
+![Image upload options](docs/screenshots/image_upload_options.png)
 
-```bash
-# 1. Start stateful services in Docker (MongoDB, Redis, MinIO)
-docker compose -f docker-compose.mac-dev.yml up -d
+![Image screening result](docs/screenshots/image_result.png)
 
-# 2. Run the setup script (creates venv, installs MPS PyTorch, runs tests)
-chmod +x scripts/setup_mac_dev.sh
-./scripts/setup_mac_dev.sh
+![Image analysis details](docs/screenshots/image_analysis_details.png)
 
-# 3. Verify MPS is available
-python scripts/verify_mps.py
+### Video analysis
 
-# 4. Start the backend (native, with MPS acceleration)
-source backend/.venv/bin/activate
-cd backend
-uvicorn server:app --reload --host 0.0.0.0 --port 8000
+![Video upload options](docs/screenshots/video_upload_options.png)
 
-# 5. (Another terminal) Start Celery worker
-cd backend
-celery -A core.orchestrator.celery_app worker --loglevel=info --pool=solo
+![Video screening result](docs/screenshots/video_result.png)
 
-# 6. (Another terminal) Start the frontend
-cd frontend
-yarn install && yarn dev
-```
+![Video analysis details](docs/screenshots/video_analysis_details.png)
 
-## What It Does
+### Application screens
 
-Paste text or upload an image, video, or audio file. Argus Core:
+![SATYA home screen](docs/screenshots/home_page.png)
 
-1. **Preprocesses** the media (extract frames, audio, faces, metadata)
-2. **Runs multiple SOTA detectors** in parallel per modality:
-   - **Text**: HC3 RoBERTa classifier for AI-writing screening
-   - **Image**: CLIP+LoRA, DINOv2, SigLIP, SBI, EfficientNet-B3, DCT analysis
-   - **Video**: Spatial (frame-level CNN), Temporal (X-CLIP/VideoMAE/TimeSformer), LipSync
-   - **Audio**: Wav2Vec2-XLS-R antispoofing, AASIST3, ECAPA-TDNN, CDP-Mamba, vocoder artifacts
-3. **Fuses** results with evidential Dirichlet fusion (Sensoy et al. NeurIPS 2018)
-4. **Calibrates** the trust score with Platt scaling
-5. **Generates XAI evidence**: GradCAM++ heatmaps, DCT analysis, feature importance, provenance records
-6. **Produces a PDF report** with processing metadata and available evidence
+![Analysis tool selection](docs/screenshots/tool_selection.png)
 
-## Architecture
+![Media upload screen](docs/screenshots/media_upload.png)
 
-```
-                    ┌──────────────┐
-                    │   Frontend   │  Next.js 14 + TypeScript
-                    │  :3000       │  Tailwind + shadcn/ui
-                    └──────┬───────┘
-                           │
-                    ┌──────▼───────┐
-                    │   Backend    │  FastAPI + Pydantic v2
-                    │  :8000       │  JWT auth, rate limiting, WS
-                    └──────┬───────┘
-                           │
-              ┌────────────┼────────────┐
-              │            │            │
-       ┌──────▼─────┐ ┌───▼────┐ ┌────▼─────┐
-       │  Celery    │ │ MongoDB│ │  MinIO   │
-       │  Worker    │ │  :27017│ │  :9000   │
-       │  (analysis)│ │        │ │          │
-       └──────┬─────┘ └────────┘ └──────────┘
-              │
-       ┌──────▼─────┐
-       │   Redis    │  Task broker + cache
-       │   :6379    │
-       └────────────┘
-```
+## What the Application Does
 
-**Detection pipeline:**
+1. Accepts an English text passage or a supported image or video file.
+2. Checks the submitted input and routes it to the configured analysis path.
+3. Shows a screening result, scores, uncertainty and available findings.
+4. Provides expanded explanation or a report when the active configuration supports it.
+5. Returns an inconclusive result when the available evidence or configured model is insufficient.
 
-```
-Text → HC3 RoBERTa classifier
-Upload → Preprocess → [Image | Video | Audio analyzers] → Ensemble fusion
-  → Platt-calibrated trust score → Verdict → XAI artifacts
-  → PDF report for review
-```
+## Current Evaluation Notes
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the full system design.
+The text detector uses a RoBERTa model fine tuned with HC3 data. Long passages are split into overlapping windows with a maximum of 512 tokens per window and a 64 token overlap. The returned class scores are raw model outputs and are not calibrated probabilities.
 
-## Key Features
+In a small pilot of 20 passages, with 10 AI generated examples and 10 human written Medium excerpts, the reported accuracy was 55 percent. The detector missed 6 of the 10 AI examples. This pilot is too small and narrow to establish dependable accuracy for scripts, tutorials or general writing.
 
-- **Multi-modal**: text screening plus image, video, and audio deepfake detection
-- **SOTA detector ensemble**: 23 models from HuggingFace, pinned with SHA-256 verification
-- **Evidential Dirichlet fusion**: principled uncertainty quantification
-- **Platt calibration**: honest probability estimates
-- **Explainable AI**: GradCAM++ heatmaps, DCT analysis, feature importance, provenance records
-- **Forensic-style reports**: PDF with processing metadata, reproducibility hash, and confidence intervals
-- **Adversarial defenses**: randomized preprocessing, certified robustness, adversarial gate
-- **Continuous learning**: A/B testing, LoRA retraining, drift detection
-- **Production infrastructure**: Docker, Celery, MongoDB, MinIO, Prometheus, Grafana, Alertmanager
-- **Security**: TLS, JWT auth, per-IP + per-user rate limiting, file upload validation, security headers
-- **Reliability**: graceful shutdown, stuck-task reaper, circuit breakers, daily backups
+The supplied image example returned an inconclusive result. The interface reported that no face crop was available to the face manipulation model. This does not determine whether the full image is authentic or AI generated.
 
-## Text detector caveat
+The supplied video example returned an inconclusive result. The interface reported that a validated video level detector was not configured. Any displayed frame, temporal or auxiliary audio signals should therefore be treated as experimental.
 
-Text screening uses the English [HC3 RoBERTa model](https://huggingface.co/ahm1129/roberta-hc3-detector). Long inputs are evaluated in overlapping windows and combined so the entire submission is considered. Its model card reports 99.42% accuracy on its clean HC3 test set and 77% on the cross-dataset M4 test, which shows why results can shift across writing styles and sources. Scores are raw model outputs, not calibrated probabilities or proof of authorship; validate on held-out examples from your target writing style before presenting accuracy claims.
+## Technology
 
-To measure performance on scripts/tutorials, prepare a local CSV with `text,label` columns and labels `ai` or `human`, then run `.\backend\.venv\Scripts\python.exe .\scripts\evaluate_text_detector.py .\path\to\samples.csv` from the project root. Keep validation samples separate from a final test set; do not choose a score threshold using the same data used for the final reported metrics. A blank CSV template is at `scripts/text_detector_benchmark.csv.example`.
+**Frontend:** Next.js, React, TypeScript
 
-## Documentation
+**Backend:** Python, FastAPI
 
-| Document | Purpose |
-|---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 2-page system overview with diagram |
-| [PRODUCTION_READINESS_AUDIT.md](PRODUCTION_READINESS_AUDIT.md) | Gap analysis vs production-ready |
-| [RUNBOOK.md](RUNBOOK.md) | Ops runbook — what to do when things break |
-| [AGENTS.md](AGENTS.md) | Developer guide — architecture, known issues, recent fixes |
-| [ENGINEERING_REVIEW.md](ENGINEERING_REVIEW.md) | Deep engineering review (900 lines) |
-| [CHANGELOG.md](CHANGELOG.md) | All notable changes |
-| [OPTIMIZATION_REPORT.md](OPTIMIZATION_REPORT.md) | Maximum-performance optimization pass details |
+**Machine learning:** PyTorch and Hugging Face Transformers
 
-## API
+**Media processing:** OpenCV and FFmpeg
 
-Once running, API docs are at:
-- **Swagger UI**: `https://localhost/api/v1/docs` (or `http://localhost:8000/docs` in dev)
-- **ReDoc**: `https://localhost/api/v1/redoc`
+## Run Locally on Windows
 
-Key endpoints:
+For the local setup steps, see [Windows setup instructions](WINDOWS_SETUP.md). The simplified local demonstration can run without Docker, Redis, MongoDB or MinIO when configured for the local fallback mode.
 
-| Method | Path | Description |
-|---|---|---|
-| POST | `/api/v1/analyze` | Upload and analyze media |
-| POST | `/api/v1/analyze/text` | Screen text and return AI/human model scores immediately |
-| GET | `/api/v1/analyze/{id}` | Get analysis status |
-| GET | `/api/v1/analyze/{id}/detail` | Get full results |
-| GET | `/api/v1/analyze/{id}/report` | Get PDF report URL |
-| GET | `/api/v1/analyze/{id}/heatmaps` | Get heatmap URLs |
-| GET | `/api/v1/health` | Health check |
-| GET | `/api/v1/models` | List loaded models |
-| WS | `/ws/analysis/{id}` | Real-time progress updates |
+The frontend and backend run as separate services. Start the backend in one terminal and the frontend in another, following the Windows setup guide. Check the backend health endpoint before trying an analysis. Some model weights may need to be downloaded on first use. Processing can take longer on a CPU.
 
-## Testing
+## Deployment Plan
 
-```bash
-# CPU-runnable unit tests (no torch/onnx/MongoDB required)
-cd backend
-python -m pytest tests/ \
-  --ignore=tests/test_lip_sync_module.py \
-  --ignore=tests/test_training_pipeline.py \
-  -q
-```
+The source code belongs on GitHub. GitHub stores and versions the project; it does not by itself host this application.
 
-Expected: 268 passed, 34 skipped (MongoDB-dependent).
+The current frontend uses Next.js and the backend uses FastAPI. A possible deployment is to host the frontend on Vercel and the API on Render. Before sharing a live link, configure the frontend to use the deployed API address, configure allowed origins and required environment values, and confirm that the selected backend can install and run the model dependencies within its available memory and processing limits.
 
-## Deployment
+A successful local run does not guarantee that model loading or long image and video requests will work on a hosted plan. Test the deployed text, image and video paths separately before presenting the live link.
 
-See [RUNBOOK.md](RUNBOOK.md) § "Initial Deployment" for the full production deployment checklist.
+## Responsible Use
 
-Quick version:
+AI content detectors can misclassify both human written and AI generated material. Do not use SATYA as the only basis for grading, discipline, hiring or other important decisions. Keep the original file, review its source and context, and describe uncertain outputs as uncertain.
 
-1. Provision a Linux server (8 vCPU, 32 GB RAM, 500 GB SSD)
-2. Install Docker + Docker Compose
-3. Obtain TLS certificates (Let's Encrypt or commercial)
-4. `cp .env.example .env` and fill in real secrets
-5. Configure nginx with your domain
-6. `docker compose -f docker-compose.prod.yml up -d`
-7. Verify health: `curl https://your-domain/api/v1/health`
-8. Configure Slack/PagerDuty alerts in `alertmanager/alertmanager.yml`
+## Project Team
 
-## License
+**Vishesh Sharma**  
+Project Lead and AI/ML System Architect  
+Enrollment number A25305223153
 
-See [LICENSE](LICENSE).
+**Adarsh Dev Singh Pawar**  
+Preprocessing and Model Implementation Engineer  
+Enrollment number A25305223149
 
-## Contributing
+**Pratham Gupta**  
+Frontend, Backend and Visualization Engineer  
+Enrollment number A25305223162
 
-1. Read [AGENTS.md](AGENTS.md) for architecture and conventions
-2. Run `python -m pytest tests/` before submitting PRs
-3. Follow the existing code style (black, isort, line length 100)
-4. Update [CHANGELOG.md](CHANGELOG.md) for all changes
+**Project guide:** Prof.(Dr.) Ridhima Khokhar, Professor, ASET, AUP
+
+## Further Documentation
+
+See the project files for architecture notes, Windows setup instructions, validation notes and the major project report.
