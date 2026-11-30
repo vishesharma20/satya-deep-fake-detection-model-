@@ -1,0 +1,57 @@
+# CPU focused Docker image for a Render demo service.
+# For Render, set the service root directory to backend and the Dockerfile path to Dockerfile.render.
+FROM python:3.11-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app \
+    MODEL_PATH=/tmp/argus_models \
+    MODEL_CACHE_DIR=/tmp/argus_models \
+    HF_HOME=/tmp/hf_cache \
+    TRANSFORMERS_CACHE=/tmp/hf_cache \
+    LOCAL_STORAGE_DIR=/tmp/argus_storage \
+    AUTO_DOWNLOAD_MODELS=false \
+    DOWNLOAD_ON_STARTUP=false \
+    ENABLE_SOTA_DETECTORS=false \
+    ENABLE_CALIBRATION=false \
+    FALLBACK_TO_CPU=true \
+    GPU_PROFILE=cpu
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    build-essential \
+    ca-certificates \
+    curl \
+    ffmpeg \
+    libffi-dev \
+    libgl1 \
+    libglib2.0-0 \
+    libgomp1 \
+    libsm6 \
+    libssl-dev \
+    libxext6 \
+    libxrender1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements-demo.txt ./requirements-demo.txt
+RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && python -m pip install --no-cache-dir \
+       torch==2.3.1 torchvision==0.18.1 torchaudio==2.3.1 \
+       --index-url https://download.pytorch.org/whl/cpu \
+    && python -m pip install --no-cache-dir -r requirements-demo.txt
+
+COPY . .
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod 755 /app/docker-entrypoint.sh \
+    && mkdir -p /app/logs /tmp/argus_models /tmp/hf_cache /tmp/argus_storage \
+    && useradd --create-home --uid 10001 appuser \
+    && chown -R appuser:appuser /app /tmp/argus_models /tmp/hf_cache /tmp/argus_storage
+
+USER appuser
+EXPOSE 10000
+HEALTHCHECK --interval=30s --timeout=10s --start-period=180s --retries=3 \
+    CMD curl -fsS --max-time 5 http://127.0.0.1:${PORT:-10000}/health || exit 1
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["sh", "-c", "exec uvicorn server:app --host 0.0.0.0 --port \"${PORT:-10000}\""]

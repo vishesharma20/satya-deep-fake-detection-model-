@@ -2,7 +2,7 @@
 
 ## Multimodal AI Generated Content Detection and Digital Forensics System
 
-**Live application:** Add the deployed application link here after deployment.
+**Live application:** 
 
 SATYA is an academic prototype for reviewing text, images and videos for signals associated with AI generated or manipulated content. Its current interface is branded Argus Core in some screens. SATYA is the project name used for the academic submission.
 
